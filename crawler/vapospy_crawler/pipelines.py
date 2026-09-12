@@ -111,7 +111,18 @@ class PostgresPipeline:
             spider.logger.info("PostgresPipeline disabled (PG_ENABLED=0)")
             return
         self.spider = spider
-        self._connect()
+        try:
+            self._connect()
+        except Exception:
+            # A DB connection failure here used to raise unhandled out of
+            # open_spider(), which Scrapy treats as fatal: the whole spider
+            # (all pipelines, all requests) aborts immediately and silently,
+            # with no items ever processed -- exactly the "success in 2s,
+            # 0 items" failure mode this project kept hitting. Log loudly
+            # and disable just this pipeline instead, so the crawl still
+            # runs and writes to CSV even if the DB is unreachable.
+            spider.logger.error("Could not connect to Postgres -- DB pipeline disabled for this run", exc_info=True)
+            self.enabled = False
 
     def _connect(self):
         import os

@@ -28,6 +28,22 @@ jobs:
           scrapy version -v
           python3 -c "import psycopg2; print('psycopg2 OK')"
 
+      - name: Test raw TCP reachability to Postgres proxy
+        run: |
+          python3 -c "
+          import socket, sys
+          host, port = 'reseau.proxy.rlwy.net', 19177
+          s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          s.settimeout(10)
+          try:
+              s.connect((host, port))
+              print(f'REACHABLE: connected to {host}:{port}')
+          except Exception as e:
+              print(f'UNREACHABLE: {type(e).__name__}: {e}')
+              sys.exit(1)
+          "
+        continue-on-error: true
+
       - name: Run crawl (unbuffered, output forced to console)
         run: python3 -u -m scrapy.cmdline crawl vapospy -L INFO 2>&1 | tee /tmp/crawl_output.txt
         env:
