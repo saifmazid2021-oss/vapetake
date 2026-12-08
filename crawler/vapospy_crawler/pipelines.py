@@ -3,6 +3,7 @@ import os
 
 from itemadapter import ItemAdapter
 
+from vapospy_crawler.affiliate_rewrite import rewrite_affiliate_url
 from vapospy_crawler.items import CollectionItem, OfferItem, PageItem, ProductItem
 
 OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "output")
@@ -240,6 +241,7 @@ class PostgresPipeline:
             )
 
     def _upsert_offer(self, o):
+        affiliate_url = rewrite_affiliate_url(o["affiliate_url"])
         with self.conn.cursor() as cur:
             cur.execute("SELECT id FROM products WHERE uid = %s", (o["product_uid"],))
             row = cur.fetchone()
@@ -271,7 +273,7 @@ class PostgresPipeline:
                        affiliate_url = EXCLUDED.affiliate_url, position = EXCLUDED.position,
                        source_updated_at = EXCLUDED.source_updated_at, last_crawled_at = now()""",
                 (product_id, store_id, o.get("source_offer_id"), o["price"], o.get("old_price"),
-                 o.get("coupon_code"), o.get("coupon_note"), o["affiliate_url"], o.get("position"),
+                 o.get("coupon_code"), o.get("coupon_note"), affiliate_url, o.get("position"),
                  o.get("source_updated_at")),
             )
 
