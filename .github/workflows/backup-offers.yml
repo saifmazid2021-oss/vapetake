@@ -1,0 +1,34 @@
+name: Backup and audit offers
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - name: Snapshot offers into a dated backup table (never overwrites)
+        run: |
+          T="offers_backup_$(date -u +%Y%m%d)"
+          EXISTS=$(psql "$DATABASE_URL" -Atc "select to_regclass('public.$T') is not null")
+          if [ "$EXISTS" = "t" ]; then
+            echo "Snapshot $T already exists, left untouched"
+          else
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE TABLE $T AS TABLE offers"
+          fi
+          psql "$DATABASE_URL" -Atc "select 'table=$T live_rows='||(select count(*) from offers)||' backup_rows='||(select count(*) from $T)"
+
+      - name: Audit current offers (read-only)
+        run: |
+          psql "$DATABASE_URL" <<'SQL'
+          SELECT count(*) AS offers,
+                 count(*) FILTER (WHERE affiliate_url LIKE '%1241643%') AS old_vapospy_id,
+                 count(*) FILTER (WHERE affiliate_url LIKE '%awinaffid=3114272%') AS our_awin_links,
+                 count(*) FILTER (WHERE affiliate_url !~ 'awin1[.]com' AND affiliate_url LIKE '%?%') AS plain_links_with_query,
+                 count(*) FILTER (WHERE coupon_code IS NOT NULL) AS coupons_left,
+                 count(*) FILTER (WHERE affiliate_url ILIKE '%vapospy%') AS vapospy_urls,
+                 count(*) FILTER (WHERE last_crawled_at < now() - interval '36 hours') AS stale_over_36h
+          FROM offers;
+          SQL
