@@ -27,6 +27,7 @@ HTTPCACHE_ENABLED = False
 DEPTH_LIMIT = 6
 
 ITEM_PIPELINES = {
+    "vapospy_crawler.policy_pipeline.OfferPolicyPipeline": 50,
     "vapospy_crawler.pipelines.CsvExportPipeline": 100,
     "vapospy_crawler.pipelines.PostgresPipeline": 200,
 }

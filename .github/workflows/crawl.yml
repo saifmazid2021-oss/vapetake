@@ -51,6 +51,26 @@ jobs:
           # pointing at your hosted Postgres (Railway/Render connection string).
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
+      - name: Remove offers vapospy no longer lists (skipped unless the crawl refreshed >=90%)
+        if: success()
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE fresh int; total int;
+          BEGIN
+            SELECT count(*) FILTER (WHERE last_crawled_at > now() - interval '6 hours'), count(*)
+              INTO fresh, total FROM offers;
+            IF total > 0 AND fresh::float / total >= 0.9 THEN
+              DELETE FROM offers WHERE last_crawled_at <= now() - interval '6 hours';
+              RAISE NOTICE 'purged % stale offers (% of % were fresh)', total - fresh, fresh, total;
+            ELSE
+              RAISE NOTICE 'SKIPPED purge: only % of % offers were refreshed by the crawl', fresh, total;
+            END IF;
+          END $$;
+          SQL
+
       - name: Dump full output (in case the streamed log above was truncated)
         if: always()
         run: cat /tmp/crawl_output.txt
