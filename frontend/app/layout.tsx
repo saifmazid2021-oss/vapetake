@@ -19,7 +19,7 @@ export const metadata: Metadata = {
     template: "%s | VapeTake",
   },
   description:
-    "Compare vaporizer and dry-herb device prices across trusted retailers. Real-time offers, coupon codes, and price history in one place.",
+    "Compare vaporizer and dry-herb device prices across trusted retailers. Real-time offers and price history in one place.",
   openGraph: {
     siteName: "VapeTake",
     type: "website",

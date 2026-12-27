@@ -7,6 +7,10 @@ from app.db import query, query_one
 
 app = FastAPI(title="vapospy-clone API")
 
+# Shops whose offers are hidden everywhere (Awin tracking offline). Remove an
+# entry to show that shop again; no data is deleted.
+HIDDEN_STORE_PATTERNS = ["%cannabox%"]
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
@@ -43,11 +47,14 @@ def list_products(
     limit: int = Query(24, le=100),
     offset: int = 0,
 ):
-    # Exclude products with zero retailer offers -- these are "ghost" entries
-    # (discontinued/redirected pages on the source site) with no image, price,
-    # or comparison value, so listing them is just broken-looking empty cards.
-    clauses = ["EXISTS (SELECT 1 FROM offers o WHERE o.product_id = p.id)"]
-    params = []
+    # Exclude products with no visible retailer offers -- "ghost" entries
+    # (discontinued/redirected pages on the source site) and products whose
+    # only offers are from hidden shops -- so there are no empty cards.
+    clauses = [
+        "EXISTS (SELECT 1 FROM offers o JOIN stores s ON s.id = o.store_id "
+        "WHERE o.product_id = p.id AND NOT (s.name ILIKE ANY (%s)))"
+    ]
+    params = [HIDDEN_STORE_PATTERNS]
 
     if q:
         clauses.append("p.name ILIKE %s")
@@ -65,15 +72,20 @@ def list_products(
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
     rows = query(
-        f"""SELECT p.id, p.uid, p.name, p.slug, p.url, p.low_price, p.high_price,
-                   p.offer_count, b.name AS brand,
+        f"""SELECT p.id, p.uid, p.name, p.slug, p.url, v.low_price, v.high_price,
+                   v.offer_count, b.name AS brand,
                    (SELECT url FROM images WHERE product_id = p.id ORDER BY position LIMIT 1) AS image
             FROM products p
             LEFT JOIN brands b ON b.id = p.brand_id
+            JOIN LATERAL (
+                SELECT min(o.price) AS low_price, max(o.price) AS high_price, count(*) AS offer_count
+                FROM offers o JOIN stores s ON s.id = o.store_id
+                WHERE o.product_id = p.id AND NOT (s.name ILIKE ANY (%s))
+            ) v ON true
             {where}
             ORDER BY p.last_crawled_at DESC
             LIMIT %s OFFSET %s""",
-        [*params, limit, offset],
+        [HIDDEN_STORE_PATTERNS, *params, limit, offset],
     )
     total = query_one(
         f"""SELECT count(*) AS n FROM products p LEFT JOIN brands b ON b.id = p.brand_id {where}""",
@@ -107,9 +119,14 @@ def get_product(slug: str):
                   o.position, o.source_updated_at, s.name AS store_name, s.logo_url AS store_logo,
                   s.country AS store_country, s.about_text AS store_about
            FROM offers o JOIN stores s ON s.id = o.store_id
-           WHERE o.product_id = %s ORDER BY o.position""",
-        (product["id"],),
+           WHERE o.product_id = %s AND NOT (s.name ILIKE ANY (%s))
+           ORDER BY o.price, o.position""",
+        (product["id"], HIDDEN_STORE_PATTERNS),
     )
+    prices = [o["price"] for o in product["offers"]]
+    product["low_price"] = min(prices) if prices else None
+    product["high_price"] = max(prices) if prices else None
+    product["offer_count"] = len(prices)
     return product
 
 
@@ -121,6 +138,7 @@ def get_price_history(slug: str):
     return query(
         """SELECT ph.recorded_at, ph.price, ph.old_price, s.name AS store_name
            FROM price_history ph JOIN stores s ON s.id = ph.store_id
-           WHERE ph.product_id = %s ORDER BY ph.recorded_at""",
-        (product["id"],),
+           WHERE ph.product_id = %s AND NOT (s.name ILIKE ANY (%s))
+           ORDER BY ph.recorded_at""",
+        (product["id"], HIDDEN_STORE_PATTERNS),
     )
